@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "codex-links-to-chat-text": {
+      "command": "python",
+      "args": [
+        "${PLUGIN_ROOT}/fragment_links/__main__.py",
+        "mcp"
+      ],
+      "cwd": "${PLUGIN_ROOT}",
+      "env": {
+        "PYTHONUTF8": "1"
+      },
+      "type": "stdio"
+    }
+  },
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
+}

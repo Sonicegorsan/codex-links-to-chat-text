@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "codex-links-to-chat-text": {
+      "command": "python",
+      "args": [
+        "./fragment_links/__main__.py",
+        "mcp"
+      ],
+      "cwd": ".",
+      "env": {
+        "PYTHONUTF8": "1"
+      }
+    }
+  }
+}

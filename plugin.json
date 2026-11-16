@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "codex-links-to-chat-text",
+  "version": "0.6.0",
+  "description": "Let AI link directly to specific text in local Codex chats.",
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Codex Links to Chat Text",
+        "shortDescription": "Links to original chat text",
+        "category": "Productivity"
+      }
+    }
+  }
+}

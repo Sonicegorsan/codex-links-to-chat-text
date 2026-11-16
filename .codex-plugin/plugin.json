@@ -1,0 +1,13 @@
+{
+  "name": "codex-links-to-chat-text",
+  "version": "0.6.0",
+  "description": "Let AI link directly to specific text in local Codex chats.",
+  "license": "MIT",
+  "mcpServers": "./.mcp.json",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Codex Links to Chat Text",
+    "shortDescription": "Links to original chat text",
+    "category": "Productivity"
+  }
+}
