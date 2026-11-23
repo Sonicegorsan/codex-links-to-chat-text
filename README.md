@@ -1,4 +1,8 @@
-# <img src="assets/chat-links.png" width="56" height="56" align="absmiddle" alt=""> Codex Links to Chat Text
+<p align="center">
+  <img src="assets/chat-links.png" width="56" height="56" alt="">
+</p>
+
+# Codex Links to Chat Text
 
 A Windows Codex plugin written by Codex that lets the assistant find earlier discussions and link to the exact text.
 
