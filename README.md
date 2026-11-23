@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/chat-links.png" width="56" height="56" alt="">
+  <img src="assets/chat-links.png" width="96" height="96" alt="">
 </p>
 
 # Codex Links to Chat Text
