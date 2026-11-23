@@ -1,0 +1,14 @@
+# Codex Links to Chat Text
+
+> Experimental Windows plugin: retrieve previous local Codex discussions and cite exact original user or assistant text. Written by Codex. Python stdlib storage/MCP server and a Node/CDP renderer adapter.
+
+This is a documentation index, not crawler policy or a promise of indexing. Private link databases, quotes and desktop profiles are never part of this documentation. No public sharing service, task tracker, application-file patches or synthetic chat messages.
+
+- [README](README.md): purpose, installation and user-visible limits.
+- [Agent rules](AGENTS.md): development boundaries and required checks.
+- [Usage skill](skills/fragment-links/SKILL.md): when to search and cite earlier chats.
+- [Setup and architecture](docs/SETUP.md): launch, process lifetime, storage, data preservation and source map.
+- [Compatibility](COMPATIBILITY.md): tested host assumptions and unsupported guarantees.
+- [Repair](REPAIR.md): adapter investigation and non-navigating diagnosis.
+- [Release checks and demo](docs/ACCEPTANCE.md): acceptance gates and planned public demonstration.
+- [Changelog](CHANGELOG.md): release changes.

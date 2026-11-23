@@ -1,4 +1,4 @@
-"""Owned background processes and optional Windows logon task. Never starts Codex."""
+"""Owned resolver and click watcher. No OS service or logon task."""
 import json
 import os
 from pathlib import Path

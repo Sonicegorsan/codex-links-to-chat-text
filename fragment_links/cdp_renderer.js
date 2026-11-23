@@ -1,4 +1,21 @@
 /* Read-only history APIs and runtime navigation; no submitted turns or app patches. */
+// Explicitly supported private-module aliases. Never require an absent factory:
+// webpack otherwise throws an opaque "undefined.call" error (and can cache it).
+function fragmentModules(raw) {
+  const aliases = {Oj9r:['Oj9r','tSEg'], Rfr9:['Rfr9','Rr0w']};
+  function resolve(id) {
+    const candidates=aliases[id]??[id];
+    const actual=candidates.find(key=>typeof raw.m?.[key]==='function');
+    if(!actual)throw new Error('unsupported_adapter_module:'+id);
+    const value=raw(actual);
+    if(id==='Oj9r' && (!value?.GD || typeof value.GD!=='object'))
+      throw new Error('unsupported_adapter_export:'+actual+'.GD');
+    if(id==='Rfr9' && typeof value?.cN!=='function')
+      throw new Error('unsupported_adapter_export:'+actual+'.cN');
+    return value;
+  }
+  return resolve;
+}
 async function fragmentContext(thread, activate = false) {
   if (location.protocol !== 'app:' || !globalThis.__codexRoot?._internalRoot?.current)
     throw new Error('unsupported_renderer');
@@ -9,6 +26,7 @@ async function fragmentContext(thread, activate = false) {
     if (typeof mod.__webpack_require__ === 'function') { req=mod.__webpack_require__; break; }
   }
   if (!req) throw new Error('unsupported_module_loader');
+  req=fragmentModules(req);
   const token=req('Oj9r').GD;
   function scan() {
     const stack=[__codexRoot._internalRoot.current], seen=new Set(), scopes=new Map(), routers=new Set();
@@ -76,10 +94,10 @@ async function fragmentCdpInner(command,target) {
     const clicks=globalThis[Symbol.for('codex.fragment-links.clicks.v1')];
     try {
       const {req}=await fragmentContext(null);
-      for(const [id,key] of [['GCrV','ut'],['GCrV','k3'],['bhRo','A'],['m5Sp','xQ'],['Dgwo','V']])
+      for(const [id,key] of [['GCrV','ut'],['GCrV','k3'],['bhRo','A'],['m5Sp','xQ'],['Dgwo','V'],['Rfr9','cN']])
         if(typeof req(id)[key]!=='function')throw new Error('unsupported_adapter');
       return {status:'connected',transport:'cdp',adapter:'0.5.1',visibility:document.visibilityState,
-        inline_clicks:{active:!!clicks&&Date.now()<clicks.deadline,count:clicks?.count,last_outcome:clicks?.lastOutcome}};
+        inline_clicks:{active:!!clicks&&Date.now()<clicks.deadline,count:clicks?.count,last_outcome:clicks?.lastOutcome,back_outcome:clicks?.backOutcome}};
     } catch(error) {return {status:'bridge_unavailable',reason:String(error),visibility:document.visibilityState};}
   }
   if(command==='history') {
@@ -115,12 +133,12 @@ async function fragmentCdpInner(command,target) {
   }
   if(command!=='navigate')return {status:'unsupported_command'};
   if(document.visibilityState!=='visible')return {status:'window_hidden'};
+  const history=fragmentReturnHistory(),origin=target._return_origin;
+  const sourceViewport=origin?.inline===false?history.viewport():null;
   let activated=false;
   return fragmentColdNavigation(target,async()=>{
     if(document.visibilityState!=='visible')return {status:'window_hidden'};
     const context=await fragmentContext(target.thread_id,!activated);activated=true;
-    const clicks=globalThis[Symbol.for('codex.fragment-links.clicks.v1')];
-    if(clicks?.lastUrl)fragmentReturnHistory().destination(clicks.lastUrl,target.thread_id);
     // A retry must not pull the user back after they deliberately leave this chat.
     if(context.id!==target.thread_id)return {status:'navigation_cancelled'};
     if(target.turn_id&&target.turn_cursor) await context.client.hydrateConversationSearchMatch({
@@ -129,7 +147,11 @@ async function fragmentCdpInner(command,target) {
     if(fresh.id!==target.thread_id)return {status:'navigation_cancelled'};
     if(Date.now()>target.deadline)return {status:'request_expired'};
     const api=fragmentRenderer(fresh.req),unregister=api.register(fresh.scope,target.thread_id,fresh.controller);
-    try{return await api.navigate(target);}finally{unregister();}
+    try {
+      const result=await api.navigate(target);
+      history.confirmArrival(target,result,sourceViewport);
+      return result;
+    } finally { unregister(); }
   });
 }
 async function fragmentCdp(command,target) {

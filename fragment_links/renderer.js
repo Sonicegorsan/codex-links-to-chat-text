@@ -133,8 +133,16 @@ function fragmentRenderer(requireModule) {
         if(animation.id==='response-annotation-pulse')animation.cancel();
       const highlighted=markRange(range);
       const focused = document.activeElement === element;
-      const visible=visibleRange(range);
-      return {status: focused && highlighted && visible ? "navigated" : "navigation_unconfirmed",
+      let visible=visibleRange(range);
+      // Native smooth scrolling can still be moving after alignRange's layout passes.
+      // Observe that same range without scrolling again or reverting the user's navigation.
+      for(let attempt=0;highlighted&&!visible&&attempt<8;attempt++) {
+        await new Promise(resolve=>setTimeout(resolve,75));
+        if(getRoot()!==root||range.startContainer.isConnected===false)break;
+        visible=visibleRange(range);
+      }
+      // The side panel can retain keyboard focus while the transcript shows the exact range.
+      return {status: highlighted && visible ? "navigated" : "navigation_unconfirmed",
         message_id: message, quote, source, focused, highlighted, visible,highlight_mode:'exact_range'};
     }
   };

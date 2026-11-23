@@ -1,4 +1,4 @@
-# Codex Fragment Links
+# Codex Links to Chat Text
 
 This is a small desktop integration experiment, not a task tracker or tldraw replacement.
 
@@ -11,3 +11,6 @@ This is a small desktop integration experiment, not a task tracker or tldraw rep
 - Use the runtime CDP adapter. Do not install the historical ASAR candidate: it failed the desktop's archive-integrity check. Do not change app resources, executable integrity settings or CSP. Do not restart the user's app merely to finish development.
 - A return URL may close only its own exact browser page after confirmed native navigation. Never close unrelated tabs or substitute the copied quote page for the original.
 - This package has no automatic repair guarantee or standing maintainer. Report compatibility and acceptance evidence accurately; do not assign maintenance duties to the user.
+
+- Release documentation: README is for a quick human decision and installation. Keep detailed mechanisms in existing setup/repair docs and index them in llms.txt. Mention Codex briefly, not in a separate attribution essay. Keep the license unless explicitly asked to change it.
+- Before a release, validate links against the actual ZIP and use the acceptance checklist. Do not propagate private development chronology or machine paths into public copy. No video placeholders, unsupported readiness claims or automatic publication.

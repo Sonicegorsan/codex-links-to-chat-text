@@ -24,10 +24,25 @@ class HistoryTests(unittest.TestCase):
                {'status':'history_page','matches':[b],'locations':[b],'pages':1,'cursor':None,'complete':True}]
         with patch('fragment_links.cdp.request',side_effect=pages) as request:
             result=search_history(THREAD,'old')
-        self.assertTrue(result['complete']);self.assertEqual(result['total'],2)
+            self.assertFalse(result['complete']);self.assertEqual(result['matches'],[a])
+            result=search_history(THREAD,'old',cursor=result['next_cursor'])
+        self.assertTrue(result['complete']);self.assertEqual(result['total'],1)
+        self.assertEqual(result['matches'],[b]);self.assertIsNone(result['next_cursor'])
         self.assertEqual(request.call_args_list[1].args[1]['cursor'],'next')
         target=verify_message({'thread_id':THREAD,'message_id':USER,'quote':'old request'})
         self.assertEqual(target['role'],'user');self.assertEqual(target['turn_cursor'],'second')
+
+    def test_empty_partial_batch_is_resumable_and_does_not_navigate(self):
+        page={'status':'history_page','matches':[],'locations':[],'pages':12,'cursor':'next','complete':False}
+        with patch('fragment_links.cdp.request',return_value=page) as request:
+            result=search_history(THREAD,'missing',cursor='prior')
+            self.assertFalse(result['complete']);self.assertEqual(result['next_cursor'],'next')
+            self.assertEqual(result['total'],0)
+            request.assert_called_once()
+            self.assertEqual(request.call_args.args[0],'history')
+            self.assertEqual(request.call_args.args[1]['cursor'],'prior')
+        with patch('fragment_links.cdp.request',return_value=page),self.assertRaisesRegex(RuntimeError,'did not advance'):
+            search_history(THREAD,'missing',cursor='next')
 
     def test_stuck_cursor_is_an_error_not_complete_history(self):
         page={'status':'history_page','matches':[],'locations':[],'pages':1,'cursor':'stuck','complete':False}

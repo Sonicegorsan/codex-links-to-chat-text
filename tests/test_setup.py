@@ -50,6 +50,17 @@ class SetupTests(unittest.TestCase):
             module.install(root, data, sys.executable, str(node), str(Path(tmp, 'DevToolsActivePort')))
             manifest = json.loads((root / '.mcp.json').read_text())
             config = manifest['mcpServers']['codex-links-to-chat-text']
+            modern = json.loads((root / 'mcp.json').read_text())
+            self.assertEqual(modern['$schema'], 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json')
+            self.assertEqual(modern['mcpServers']['codex-links-to-chat-text']['type'], 'stdio')
+            modern_server = modern['mcpServers']['codex-links-to-chat-text']
+            self.assertEqual(modern_server['cwd'], '${PLUGIN_ROOT}')
+            self.assertNotRegex(modern_server['command'], r'[\\/:]')
+            if os.name == 'nt':
+                self.assertEqual(modern_server['command'], 'powershell.exe')
+                self.assertEqual(modern_server['env']['CODEX_LINKS_PYTHON'], sys.executable)
+                self.assertEqual(modern_server['env']['CODEX_LINKS_ENTRY'], config['args'][0])
+            self.assertNotIn('$schema', manifest)
             self.assertEqual(config['args'][0], str(root.resolve() / 'fragment_links' / '__main__.py'))
             self.assertEqual(config['env']['CODEX_FRAGMENT_HOME'], str(data.resolve()))
             self.assertEqual((data / 'links.sqlite').read_bytes(), b'preserve-me')
@@ -76,7 +87,7 @@ class SetupTests(unittest.TestCase):
             self.assertEqual(child.returncode, 0, child.stderr)
             url = f'http://127.0.0.1:{port}/health'
             with opener.open(url, timeout=1) as response:
-                self.assertEqual(json.load(response)['version'], '0.6.0')
+                self.assertEqual(json.load(response)['version'], __import__('fragment_links').__version__)
             browser.shutdown(); browser.server_close(); thread.join(2)
             deadline = time.monotonic() + 8
             while time.monotonic() < deadline:

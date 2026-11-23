@@ -68,6 +68,7 @@ class ServiceTests(unittest.TestCase):
                 self.assertEqual(calls, [])
                 with self.assertRaises(HTTPError) as caught: urlopen(base + "/r/" + link["id"])
                 self.assertEqual(caught.exception.code, 503)
+                self.assertEqual(caught.exception.headers['X-Codex-Fragment-Status'], 'bridge_unavailable')
                 caught.exception.close()
                 self.assertEqual(len(calls), 1)
                 with self.assertRaises(HTTPError) as caught: urlopen(base + "/r/../../x")
@@ -81,7 +82,10 @@ class ServiceTests(unittest.TestCase):
             import os
             requests = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}},
                         {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]
-            result = subprocess.run([sys.executable, "-m", "fragment_links", "mcp"],
+            # Discovery does not need a real resolver. Never claim the live
+            # desktop port or attach a test watcher to the user's app.
+            code = "import sys;from unittest.mock import patch;from fragment_links.__main__ import main\nsys.argv=['fragment_links','mcp']\nwith patch('fragment_links.server.ensure_service'): main()"
+            result = subprocess.run([sys.executable, "-c", code],
                 input="".join(json.dumps(r)+"\n" for r in requests), text=True, capture_output=True,
                 env={**os.environ, "CODEX_FRAGMENT_HOME": tmp}, timeout=8, check=True)
             replies = [json.loads(line) for line in result.stdout.splitlines()]

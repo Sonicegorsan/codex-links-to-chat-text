@@ -7,6 +7,18 @@ import socket
 import subprocess
 from urllib.request import build_opener, ProxyHandler
 
+DEFAULT_CDP_PORT = 9230
+
+
+def read_cdp_port(path):
+    lines = Path(path).read_text(encoding='utf-8-sig').splitlines()
+    if not lines:
+        raise ValueError('CDP discovery file is empty')
+    line = lines[0]
+    if not line.isascii() or not line.isdigit() or not 1 <= int(line) <= 65535:
+        raise ValueError('CDP discovery file must start with a port between 1 and 65535')
+    return int(line)
+
 
 def load_settings():
     # The installed MCP manifest supplies this path, so a cache copy uses the
@@ -27,9 +39,7 @@ def cdp_alive():
     try:
         from .cdp import configuration
         _, path = configuration()
-        port = int(Path(path).read_text(encoding='utf-8').splitlines()[0])
-        if not 1 <= port <= 65535:
-            return False
+        port = read_cdp_port(path)
         with build_opener(ProxyHandler({})).open(f'http://127.0.0.1:{port}/json/version', timeout=1) as response:
             data = json.load(response)
         return isinstance(data.get('Browser'), str) and bool(data.get('webSocketDebuggerUrl'))
@@ -82,13 +92,31 @@ def prepare_launch(executable=None):
         command += ' -Appx'
     if port_file:
         command += ' -UserDataPath ' + quote(Path(port_file).parent)
+        # Preserve an explicit fixed-port file, but never turn Chromium's own
+        # potentially stale DevToolsActivePort into our fixed-port discovery.
+        current = Path(port_file)
+        prepared = current.with_name('CDP-Port') if current.name == 'DevToolsActivePort' else current
+        try:
+            cdp_port = read_cdp_port(prepared) if prepared.exists() else DEFAULT_CDP_PORT
+        except (OSError, ValueError, IndexError) as error:
+            result.update(status='setup_required', reason=str(error))
+            result['note'] = 'Fix the configured discovery file; no launch command was prepared.'
+            return result
+        command += ' -CdpPort ' + str(cdp_port) + ' -CdpPortFile ' + quote(prepared)
+        result.update(prepared_port_file=str(prepared), prepared_cdp_port=cdp_port,
+                      configuration_update_required=str(prepared) != str(current))
+    else:
+        command += ' -CdpPort ' + str(DEFAULT_CDP_PORT)
     if os.environ.get('CODEX_HOME'):
         command += ' -CodexHome ' + quote(os.environ['CODEX_HOME'])
     result['review_command'] = command
     result['note'] = ('Close Codex yourself before running the command. An already running instance may ignore flags. '
                       'Appx argument forwarding is experimental. Pin a launcher only after confirming CDP in doctor. '
                       'Normal Start-menu launches do not inherit these flags automatically. '
-                      'CDP permits local code execution in the app; bind only to loopback.')
+                      'CDP permits local code execution in the app; bind only to loopback. '
+                      'Do not use port 0: Chromium can set navigator.webdriver=true and affect manual browser login. '
+                      'Match CODEX_FRAGMENT_CDP_PORT_FILE to prepared_port_file after a successful launch. '
+                      'If no profile is configured, supply -UserDataPath or -CdpPortFile before running the command.')
     return result
 
 
@@ -98,6 +126,8 @@ def configure(port_file, node=None):
     node = node or shutil.which('node')
     if not node or not Path(node).is_file():
         raise ValueError('An existing Node.js 22+ executable is required')
+    if Path(port_file).is_file():
+        read_cdp_port(port_file)
     config = root / 'service.json'
     settings = json.loads(config.read_text(encoding='utf-8-sig')) if config.exists() else {}
     settings.update(CODEX_FRAGMENT_NODE=str(Path(node).resolve()),

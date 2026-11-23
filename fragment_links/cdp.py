@@ -12,9 +12,11 @@ def configuration():
     port_file = os.environ.get("CODEX_FRAGMENT_CDP_PORT_FILE")
     if not port_file:
         if profile:
-            port_file = str(Path(profile) / "DevToolsActivePort")
+            directory = Path(profile)
+            port_file = str(directory / ('CDP-Port' if (directory / 'CDP-Port').is_file() else 'DevToolsActivePort'))
         elif home:
-            port_file = str(Path(home).parent / "Data/Electron/DevToolsActivePort")
+            directory = Path(home).parent / 'Data/Electron'
+            port_file = str(directory / ('CDP-Port' if (directory / 'CDP-Port').is_file() else 'DevToolsActivePort'))
         else:
             raise RuntimeError("Configure CODEX_FRAGMENT_CDP_PORT_FILE")
     node = os.environ.get("CODEX_FRAGMENT_NODE") or shutil.which("node")

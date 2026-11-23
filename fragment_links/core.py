@@ -120,16 +120,31 @@ def persisted_history(thread_id, query='', role=None, message_id=None, store=Non
     raise TimeoutError('Full-history search timed out; no claim of complete coverage')
 
 
-def search_history(thread_id, query, limit=10, ipc_factory=None, role=None):
+def search_history(thread_id, query, limit=10, ipc_factory=None, role=None, cursor=None):
     if str(uuid.UUID(thread_id)) != thread_id or not isinstance(query, str) or not query.strip():
         raise ValueError("A thread UUID and a nonempty query are required")
     if type(limit) is not int or not 1 <= limit <= 30:
         raise ValueError("limit must be between 1 and 30")
     if role not in {None,'assistant','user'}: raise ValueError('Invalid role')
+    if cursor is not None and (not isinstance(cursor,str) or not cursor or len(cursor)>8000):
+        raise ValueError('Invalid history cursor')
     if ipc_factory is None:
-        result=persisted_history(thread_id,query,role)
-        return {'thread_id':thread_id,'matches':result['matches'][:limit],'total':len(result['matches']),
-                'coverage':'complete persisted history at scan time','complete':result['complete'],'pages':result['pages']}
+        # One bounded renderer batch per tool call. Preserve matches and the next
+        # opaque native cursor instead of discarding them at a global timeout.
+        from .cdp import request
+        result=request('history', {'thread_id':thread_id,'query':query,'role':role,'cursor':cursor})
+        if result.get('status')!='history_page':
+            raise RuntimeError('History search unavailable: '+result.get('reason',result.get('status','unknown')))
+        complete=result['complete']; next_cursor=result['cursor']
+        if not complete and (not next_cursor or next_cursor==cursor):
+            raise RuntimeError('History cursor did not advance')
+        Store().remember(thread_id,result['locations'])
+        matches=result['matches']
+        return {'thread_id':thread_id,'matches':matches[:limit],'total':len(matches),
+                'total_scope':'this batch','matches_truncated':len(matches)>limit,
+                'coverage':'terminal history batch' if complete else 'partial history batch; continue with next_cursor',
+                'complete':complete,'next_cursor':None if complete else next_cursor,'pages':result['pages'],
+                'next_action':'Use a relevant match to create_link, or continue search_history with the same thread/query/role and next_cursor as cursor.'}
     with ipc_factory() as ipc:
         source = list(messages(ipc.snapshot(thread_id)))
     hits = []
@@ -183,10 +198,16 @@ def bridge_status(ipc_factory=None):
 
 
 def navigate(target, ipc_factory=None, open_target=True):
+    origin = None
+    if isinstance(target, dict) and '_return_origin' in target:
+        target = dict(target)
+        origin = target.pop('_return_origin')
     target = validate_target(target)
     if ipc_factory is None:
         from .cdp import request
         target = verify_message(target)
+        if origin is not None:
+            target['_return_origin'] = origin
         result = request('navigate', target)
         if result.get('status') == 'window_hidden' and open_target:
             # The registered, supported thread URI restores the existing main window.

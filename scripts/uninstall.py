@@ -29,7 +29,14 @@ def main():
                 stopped = response.status == 204
         except OSError:
             pass
-    print(json.dumps({'data_preserved': str(data), 'resolver_stop_confirmed': stopped}))
+    removed = []
+    for name in ('Start-Codex.vbs', 'Start-Runtime.vbs'):
+        path = root.parent / name
+        if path.exists() and 'Codex Links to Chat Text generated launcher' in path.read_text(encoding='utf-16'):
+            path.unlink()
+            removed.append(name)
+    print(json.dumps({'data_preserved': str(data), 'resolver_stop_confirmed': stopped,
+                      'removed_launchers': removed}))
 
 
 if __name__ == '__main__':

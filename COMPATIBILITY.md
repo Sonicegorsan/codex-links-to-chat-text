@@ -1,5 +1,11 @@
 # Compatibility and live evidence
 
+## Local repair, 2026-11-22 (not a published release)
+
+An independent chat followed the retrieval skill but could not create a link. The current renderer lacked two previously hardcoded module IDs; explicit aliases restore the route scope and user-message parser, with checked exports and fail-closed errors. Non-navigating search completed across 299 history pages and located an old user message. Creation through the generated MCP launcher succeeded; actual clicking remains a separate user acceptance check.
+
+The host also rejected the modern manifest's absolute Python command. The installer now generates a bare executable command while preserving the selected interpreter and canonical data location. Host-wide tool availability after reinstallation is not established by the subprocess test. No desktop restart, application-file patch, synthetic message or automated navigation was used.
+
 Examined desktop: Windows portable build 26.1106.51428, Owl/Chrome 157, 2026-11-14.
 
 - Original `app.asar` SHA-256: `54b74a9131680fc9eead711ed5d9f718f6127c22222ca60d2e3b577a707e2485`.
@@ -54,3 +60,13 @@ MCP connection startup and CDP-disconnect shutdown have a local synthetic endpoi
 - User confirmed the existing old-chat link, highlight and mouse Back worked after replacing the runtime. No synthetic message or automated navigation was used.
 - Original application archive hash remained unchanged.
 - Full desktop/OS restart and Store/Appx launch-helper forwarding were not exercised. MCP connection timing at desktop startup remains a documented limit.
+
+## Local fixed-port follow-up (2026-11-18; not a new release)
+
+The previous port-0 default was found to affect ordinary embedded-browser login: the Cloudflare diagnostic reported automated-browser detection and `navigator.webdriver=true`. After changing the app launchers to fixed loopback CDP 9223 and fully restarting, the user reported login worked. A separate check observed a loopback listener and responding `/json/version`. No network routing, cookies, browser-property spoofing or Browser Use permission was changed. This does not prove a universal Cloudflare cause; `webdriver` was not remeasured after the restart. A fixed-port discovery file replaced `DevToolsActivePort` in the local configuration. Desktop launch/login acceptance is separate from MCP activation, click navigation and Appx-helper forwarding.
+
+Follow-up verification on the same date: 28 Python tests and 18 JavaScript tests passed. The fixed loopback CDP endpoint responded and non-navigating doctor reported a connected main-renderer adapter. However, the local link resolver was unavailable and the inline click relay inactive after the user restart. This leaves MCP/runtime activation after desktop restart unresolved; working CDP and successful manual login do not establish working saved-link clicks. No link was opened during verification, no application was restarted, and the working launch/configuration files were not changed by this documentation/source follow-up. New release publication remains pending.
+
+## 0.7.2 notification race
+
+A user reported a failure toast despite an apparently successful jump or Back. Inspection confirmed the previous link timer and URL-only result matching could outlive a newer Back or retry. Synthetic tests now cover these orderings. This identifies a possible cause, not proof of the exact reported live sequence. Inline replies carry an operation ID and a bounded status code; genuine failures remain visible. User click/Back acceptance is pending.

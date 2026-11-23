@@ -7,7 +7,28 @@ const {spawnSync} = require('node:child_process');
 const root = require('node:path').join(__dirname, '../fragment_links/');
 const thread = '00000000-0000-4000-8000-000000000001';
 
-function fixture(rendered, highlights = true) {
+test('module aliases support old and current builds without evaluating missing factories',()=>{
+  const resolve=vm.runInNewContext(readFileSync(root+'cdp_renderer.js','utf8')+';fragmentModules');
+  for(const [scopeId,parserId] of [['Oj9r','Rfr9'],['tSEg','Rr0w']]) {
+    const modules={[scopeId]:{GD:{}},[parserId]:{cN:()=>{}},Dgwo:{V:()=>{}}};
+    const calls=[];const raw=id=>{calls.push(id);assert.ok(modules[id]);return modules[id];};
+    raw.m=Object.fromEntries(Object.keys(modules).map(id=>[id,()=>{}]));
+    const req=resolve(raw);
+    assert.equal(req('Oj9r'),modules[scopeId]);assert.equal(req('Rfr9'),modules[parserId]);
+    assert.equal(req('Dgwo'),modules.Dgwo);
+    assert.throws(()=>req('missing'),/unsupported_adapter_module:missing/);
+    assert.deepEqual(calls,[scopeId,parserId,'Dgwo']);
+  }
+});
+
+test('module resolver fails closed for incompatible exports',()=>{
+  const resolve=vm.runInNewContext(readFileSync(root+'cdp_renderer.js','utf8')+';fragmentModules');
+  const raw=()=>({});raw.m={tSEg:()=>{},Rr0w:()=>{}};
+  assert.throws(()=>resolve(raw)('Oj9r'),/unsupported_adapter_export:tSEg.GD/);
+  assert.throws(()=>resolve(raw)('Rfr9'),/unsupported_adapter_export:Rr0w.cN/);
+});
+
+function fixture(rendered, highlights = true, transfersFocus = true) {
   const calls = [], parent = {getBoundingClientRect: () => ({top: 100, bottom: 160, width: 400})};
   const styles=new Map(),marks=new Map(),timers=[];
   const document = {activeElement: null, head:{append(style){styles.set(style.id,style);}},getElementById:id=>styles.get(id),createElement:()=>({}),querySelector: () => ({querySelector: () => element}),
@@ -18,13 +39,13 @@ function fixture(rendered, highlights = true) {
     getAnimations: () => highlights && calls.length ? [{id:'response-annotation-pulse',cancel(){}}] : []};
   const modules = {
     GCrV: {ut: () => 'native-selector', k3: (el, source) => ({...source, getClientRects:()=>[{top:100,bottom:120,left:10,right:100,width:90}],startContainer: {parentElement: parent}})},
-    bhRo: {A: async (scope, id, annotation) => {calls.push(annotation); document.activeElement = parent;}},
+    bhRo: {A: async (scope, id, annotation) => {calls.push(annotation); if(transfersFocus) document.activeElement = parent;}},
     m5Sp: {xQ: range => range.startOffset == null ? rendered : rendered.slice(range.startOffset, range.endOffset)},
     ajVv: {X: '.native-markdown'}
   };
   const context = vm.createContext({document, innerHeight: 900,innerWidth:1200,
     CSS:highlights?{highlights:marks}:{},Highlight:class {constructor(range){this.range=range;}},
-    setTimeout:fn=>{timers.push(fn);return timers.length;},clearTimeout(){}});
+    setTimeout:(fn,delay)=>{if(delay===75){fn();return 0;}timers.push(fn);return timers.length;},clearTimeout(){}});
   const factory = vm.runInContext('('+readFileSync(root+'renderer.js', 'utf8')+')', context);
   const api = factory(id => modules[id]);
   const revealed=[];
@@ -94,6 +115,31 @@ test('missing quote and missing highlight are never reported as navigation succe
   assert.equal((await f.api.navigate({thread_id:thread,message_id:'msg_test',quote:'visible'})).status, 'navigation_unconfirmed');
 });
 
+test('side panel may retain keyboard focus when the exact quote is visible and highlighted', async () => {
+  const f=fixture('visible', true, false);
+  const target={thread_id:thread,message_id:'msg_test',quote:'visible'};
+  const result=await f.api.navigate(target);
+  assert.equal(result.focused,false);
+  assert.equal(result.status,'navigated');
+  f.context.innerHeight=50;
+  assert.equal((await f.api.navigate(target)).status,'navigation_unconfirmed');
+});
+
+test('late native scrolling confirms the visible quote without revealing it again', async () => {
+  const f=fixture('visible');
+  f.context.innerHeight=50;
+  const schedule=f.context.setTimeout;
+  let checks=0;
+  f.context.setTimeout=(fn,delay)=>schedule(()=>{
+    if(delay===75&&++checks===2)f.context.innerHeight=900;
+    fn();
+  },delay);
+  const result=await f.api.navigate({thread_id:thread,message_id:'msg_test',quote:'visible'});
+  assert.equal(result.status,'navigated');
+  assert.equal(checks,2);
+  assert.equal(f.calls.length,1);
+});
+
 
 function clickFixture(history=null) {
   let handler, added=0, removed=0;
@@ -102,7 +148,7 @@ function clickFixture(history=null) {
   const listeners=new Map();
   const calls=[], document={body:{append(){}},createElement(tag){const e={tag,style:{},setAttribute(){},append(){},remove(){this.removed=true;}};elements.push(e);return e;},addEventListener(type,fn){listeners.set(type,fn);if(type==='click'){handler=fn;added++;}},removeEventListener(type){listeners.delete(type);if(type==='click')removed++;}};
   const context=vm.createContext({document,HTMLAnchorElement:Anchor,URL,Date,setTimeout:()=>1,clearTimeout(){},
-    location:{href:'app://-/index.html'},testBinding: url=>calls.push(url),
+    location:{href:'app://-/index.html'},testBinding: payload=>calls.push(JSON.parse(payload)),
     ...(history?{fragmentReturnHistory:()=>history}:{})});
   const install=vm.runInContext('('+readFileSync(root+'click_handler.js','utf8')+')',context);
   const origin='http://127.0.0.1:18765',url=origin+'/r/'+'a'.repeat(32);
@@ -121,9 +167,24 @@ test('mouse back is handled only for return history and duplicate mouse phases d
   let prevented=0;
   for(const type of ['pointerdown','mousedown','auxclick'])f.listeners.get(type)({type,button:3,
     preventDefault(){prevented++;},stopImmediatePropagation(){}});
-  assert.equal(prevented,3);assert.equal(f.calls.filter(x=>x==='fragment-links:back').length,1);
-  f.state.settleBack('source_restored');available=false;
+  assert.equal(prevented,3);assert.equal(f.calls.filter(x=>x.url==='fragment-links:back').length,1);
+  f.state.settleBack('source_restored',f.calls.at(-1).requestId);available=false;
   f.listeners.get('mousedown')({type:'mousedown',button:3,preventDefault(){throw Error('ordinary back intercepted');}});
+});
+
+test('fast same-chat Back consumes the entire mouse gesture after the return stack is popped',()=>{
+  let available=true;
+  const f=clickFixture({canBack:()=>available,capture(){}});
+  let prevented=0;
+  const fire=type=>f.listeners.get(type)?.({type,button:3,
+    preventDefault(){prevented++;},stopImmediatePropagation(){}});
+  fire('pointerdown');
+  available=false;f.state.settleBack('source_restored',f.calls.at(-1).requestId);
+  for(const type of ['mousedown','pointerup','mouseup','auxclick'])fire(type);
+  assert.equal(prevented,5,'release phases must not fall through to native tab history');
+  assert.equal(f.calls.length,1);
+  fire('pointerdown');fire('mousedown');fire('pointerup');fire('mouseup');fire('auxclick');
+  assert.equal(prevented,5,'a subsequent ordinary Back must remain available');
 });
 
 test('back restores the source anchor at its saved viewport offset, not a stale absolute scrollTop',async()=>{
@@ -142,9 +203,12 @@ test('source history is bounded, captures viewport offset and permits back only 
   let active=thread;
   const scroll={scrollTop:700,getBoundingClientRect:()=>({top:40})};
   const message={closest:()=>scroll,querySelector:()=>({}),getAttribute:key=>key.endsWith('conversation')?thread:'msg_source'};
+  scroll.getClientRects=()=>[{}];
+  scroll.querySelectorAll=()=>[{getAttribute:()=>active}];
+  const hiddenScroll={getClientRects:()=>[],querySelectorAll:()=>[{getAttribute:()=> 'retained-chat'}]};
   const anchor={closest:()=>message,textContent:'Return',getBoundingClientRect:()=>({top:240})};
   const document={createRange:()=>({selectNodeContents(){},setEndBefore(){},toString:()=>''}),
-    querySelector:()=>({getAttribute:()=>active})};
+    querySelectorAll:()=>[hiddenScroll,scroll]};
   const context=vm.createContext({document,Symbol});vm.runInContext(readFileSync(root+'return_history.js','utf8'),context);
   const history=context.fragmentReturnHistory();
   for(let i=0;i<35;i++)history.capture(anchor,'link'+i);
@@ -152,6 +216,38 @@ test('source history is bounded, captures viewport offset and permits back only 
   history.destination('link34',thread);assert.equal(history.canBack(),true);
   active='another-chat';assert.equal(history.canBack(),false);
   history.clear();assert.equal(history.stack.length,0);
+});
+
+test('same-chat Back reuses the mounted link without asking the host to reveal its message again',async()=>{
+  const scroll={scrollTop:300,getBoundingClientRect:()=>({top:40})};
+  const anchor={isConnected:true,closest:()=>scroll,getBoundingClientRect:()=>({top:140})};
+  const context=vm.createContext({});
+  vm.runInContext(readFileSync(root+'return_history.js','utf8'),context);
+  const result=await context.fragmentRestoreSource(
+    {thread_id:thread,anchor:new WeakRef(anchor),top:250},async()=>({}),()=>{throw Error('unnecessary reveal');});
+  assert.equal(result.status,'source_restored');
+  assert.equal(scroll.scrollTop,150);
+});
+
+test('an external jump remembers the transcript viewport before switching chats',async()=>{
+  let active=thread;
+  const scroll={scrollTop:690,scrollHeight:1000,clientHeight:300};
+  const message={closest:()=>scroll,getAttribute:()=>active};
+  scroll.getClientRects=()=>[{}];
+  scroll.querySelectorAll=()=>[message];
+  const context=vm.createContext({document:{querySelectorAll:()=>[scroll]}});
+  vm.runInContext(readFileSync(root+'return_history.js','utf8'),context);
+  const history=context.fragmentReturnHistory(),source=history.viewport();
+  active='destination';scroll.scrollTop=50;
+  const target={thread_id:active,message_id:'msg_destination',quote:'exact',_return_origin:{inline:false}};
+  const incomplete={status:'navigation_unconfirmed',highlighted:true,message_id:target.message_id,quote:'wrong'};
+  history.confirmArrival(target,incomplete,source);
+  assert.equal(history.canBack(),false);
+  history.confirmArrival(target,{...incomplete,quote:target.quote},source);
+  assert.equal(history.canBack(),true);
+  const result=await context.fragmentRestoreSource(history.stack.at(-1),async()=>{active=thread;},()=>{throw Error('no source quote');});
+  assert.equal(result.status,'source_restored');
+  assert.equal(scroll.scrollTop,690);
 });
 
 test('new renderer code replaces a previously cached adapter without a restart',()=>{
@@ -162,9 +258,9 @@ test('new renderer code replaces a previously cached adapter without a restart',
 });
 
 test('failed inline navigation shows a visible retry and successful navigation removes it',()=>{
-  const f=clickFixture();f.click();f.state.settle(f.url,'failed');
+  const f=clickFixture();f.click();f.state.settle(f.url,'failed',f.calls.at(-1).requestId);
   assert.ok(f.elements.some(e=>e.textContent==='Повторить'));
-  const banner=f.state.banner;f.state.settle(f.url,'navigated');assert.equal(banner.removed,true);
+  const banner=f.state.banner;f.state.settle(f.url,'navigated',f.calls.at(-1).requestId);assert.equal(banner.removed,true);
 });
 
 test('renderer queue serializes simultaneous independent callers',async()=>{
@@ -200,7 +296,7 @@ test('cold chat retries are bounded; invalid quotes and user cancellation are no
 
 test('own return links relay directly and prevent browser-tab navigation',()=>{
   const f=clickFixture();assert.deepEqual(f.click(),{prevented:true,stopped:true});
-  assert.deepEqual(f.calls,[f.url]);assert.equal(f.state.count,1);
+  assert.equal(f.calls[0].url,f.url);assert.equal(f.calls[0].requestId,"1");assert.equal(f.state.count,1);
 });
 
 test('unrelated, malformed and modified links keep their normal behavior',()=>{
@@ -241,4 +337,42 @@ test('preview filter hides only own inline cards, handles reused rows and restor
   assert.equal(single.style.getPropertyValue('display'),'none');
   state.dispose();assert.equal(d.style.getPropertyValue('display'),'');
   assert.equal(single.style.getPropertyValue('display'),'');assert.equal(disconnected,true);
+});
+
+
+test('late link result after Back cannot replace return status',()=>{
+  const f=clickFixture({canBack:()=>true,capture(){}});f.click();const link=f.calls.at(-1);
+  f.listeners.get('mousedown')({type:'mousedown',button:3,preventDefault(){},stopImmediatePropagation(){}});
+  const back=f.calls.at(-1),banner=f.state.banner;
+  f.state.settle(f.url,'timeout',link.requestId);assert.equal(f.state.banner,banner);
+  f.state.settleBack('source_restored',back.requestId);assert.equal(f.state.banner,null);
+  f.state.settle(f.url,'failed',link.requestId);assert.equal(f.state.banner,null);
+});
+
+test('same URL retries and newer links ignore stale replies',()=>{
+  const f=clickFixture();f.click();const first=f.calls.at(-1);f.click();const second=f.calls.at(-1);
+  f.state.settle(f.url,'failed',first.requestId);assert.equal(f.state.lastOutcome,'pending');
+  f.state.settle(f.url,'navigated',second.requestId);assert.equal(f.state.banner,null);
+  f.state.settle(f.url,'timeout',second.requestId);assert.equal(f.state.lastOutcome,'navigated');
+  f.click();f.state.settleBack('back_failed','1');assert.equal(f.state.lastOutcome,'pending');
+  f.state.settle(f.url,'quote_not_found',f.calls.at(-1).requestId);
+  assert.ok(f.elements.some(e=>e.textContent?.includes('quote_not_found')));
+});
+
+test('Back before the destination is ready waits for this link and runs once',()=>{
+  let ready=false;
+  const f=clickFixture({canBack:()=>ready,capture:()=>({})});
+  f.click();const open=f.calls[0];
+  let prevented=0;
+  for(const type of ['pointerdown','mousedown','pointerup','mouseup','auxclick']) {
+    f.listeners.get(type)({type,button:3,preventDefault(){prevented++;},stopImmediatePropagation(){}});
+  }
+  assert.equal(prevented,5);
+  assert.equal(f.calls.length,1);
+  ready=true;
+  f.state.settle(f.url,'quote_highlighted',open.requestId);
+  assert.equal(f.calls.length,2);
+  assert.equal(f.calls[1].url,'fragment-links:back');
+  f.state.settle(f.url,'navigated',open.requestId);
+  assert.equal(f.calls.length,2);
 });

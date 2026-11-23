@@ -35,7 +35,9 @@ while(!stopping){
       if(data.method==='Runtime.executionContextsCleared'){ws.close();return;}
       if(data.method==='Runtime.executionContextCreated'){contexts.set(data.params.context.id,data.params.context);return;}
       if(data.method!=='Runtime.bindingCalled'||data.params.name!==binding||data.params.executionContextId!==mainContext)return;
-      const url=data.params.payload;
+      let message;try{message=JSON.parse(data.params.payload);}catch{return;}
+      if(!message||typeof message!=='object'||typeof message.requestId!=='string'||!/^\d{1,16}$/.test(message.requestId))return;
+      const {url,requestId}=message;
       if(url==='fragment-links:back') {
         queue=queue.catch(()=>{}).then(async()=>{
           const result=await new Promise(resolve=>{
@@ -46,14 +48,14 @@ while(!stopping){
             child.on('close',()=>{clearTimeout(timer);try{resolve(JSON.parse(output));}catch{resolve({status:'back_failed'});}});
             child.stdin.end(JSON.stringify({command:'back',port_file:portFile}));
           });
-          await send('Runtime.evaluate',{contextId:mainContext,expression:`(()=>{const s=globalThis[Symbol.for('codex.fragment-links.clicks.v1')];s?.settleBack?.(${JSON.stringify(result.status)});})()`});
+          await send('Runtime.evaluate',{contextId:mainContext,expression:`(()=>{const s=globalThis[Symbol.for('codex.fragment-links.clicks.v1')];s?.settleBack?.(${JSON.stringify(result.status)},${JSON.stringify(requestId)});})()`});
         }).catch(()=>{});return;
       }
       if(typeof url!=='string'||!url.startsWith(origin+'/r/')||!/^[a-f0-9]{32}$/.test(url.slice((origin+'/r/').length)))return;
       queue=queue.catch(()=>{}).then(async()=>{
         let outcome='failed';
-        try{const r=await fetch(url,{headers:{'X-Codex-Fragment-Inline':'1'},signal:AbortSignal.timeout(60000),redirect:'error'});await r.text();outcome=r.ok?'navigated':'failed';}catch{}
-        await send('Runtime.evaluate',{contextId:mainContext,expression:`(()=>{const s=globalThis[Symbol.for('codex.fragment-links.clicks.v1')];if(s?.settle)s.settle(${JSON.stringify(url)},${JSON.stringify(outcome)});})()`});
+        try{const r=await fetch(url,{headers:{'X-Codex-Fragment-Inline':'1'},signal:AbortSignal.timeout(60000),redirect:'error'});await r.text();const status=r.headers.get('X-Codex-Fragment-Status');outcome=status&&/^[a-z_]{1,64}$/.test(status)?status:(r.ok?'navigated':'failed');}catch{}
+        await send('Runtime.evaluate',{contextId:mainContext,expression:`(()=>{const s=globalThis[Symbol.for('codex.fragment-links.clicks.v1')];if(s?.settle)s.settle(${JSON.stringify(url)},${JSON.stringify(outcome)},${JSON.stringify(requestId)});})()`});
       }).catch(()=>{});
     });
     await send('Runtime.enable');
